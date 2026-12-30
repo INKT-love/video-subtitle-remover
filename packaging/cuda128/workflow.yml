@@ -1,0 +1,61 @@
+name: Build Windows CUDA 12.8 RTX 20-50 Portable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cuda128-portable-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Build offline portable runtime
+        run: python packaging/cuda128/build_portable.py
+      - name: Verify CUDA build architecture coverage
+        run: |
+          $root = 'dist/VSR-1.4.0-CUDA12.8-Windows-x64'
+          & "$root/Python/python.exe" -u -X utf8 "$root/diagnose_gpu.py" --allow-no-gpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Import application and native libraries
+        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" imports'
+      - name: Initialize desktop GUI
+        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" gui'
+      - name: Load every model and run LaMa inference
+        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" models'
+      - name: Detect synthetic subtitles with bundled OCR model
+        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" ocr'
+      - name: Package and verify archive
+        shell: pwsh
+        run: |
+          $root = 'dist/VSR-1.4.0-CUDA12.8-Windows-x64'
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          & 7z a -t7z -mx=3 -mmt=2 -md=32m artifacts/VSR-1.4.0-CUDA12.8-Windows-x64.7z "./$root"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & 7z t artifacts/VSR-1.4.0-CUDA12.8-Windows-x64.7z
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = Get-Item artifacts/VSR-1.4.0-CUDA12.8-Windows-x64.7z
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($archive.Name)" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+          Copy-Item "$root/build-info.json", "$root/requirements-lock.txt", "$root/gpu-diagnostic.json", "$root/README_GPU_zh.md" artifacts/
+          "## CUDA 12.8 portable build`n`nArchive verified with 7z; SHA-256: $hash`n`nCUDA architecture coverage verified. Hosted runner has no GPU; GPU execution remains untested." >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VSR-1.4.0-CUDA12.8-Windows-x64-RTX20-50
+          path: artifacts/*
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
