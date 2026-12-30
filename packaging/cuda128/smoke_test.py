@@ -15,7 +15,9 @@ def main():
     parser.add_argument("mode", choices=["imports", "gui", "models", "ocr"])
     mode = parser.parse_args().mode
     if mode == "imports":
-        import av, cv2, numpy, paddle, paddleocr, torch, torchvision
+        # Match the application startup order: torch before Paddle's native DLLs.
+        import torch, torchvision
+        import av, cv2, numpy, paddle, paddleocr
         from backend.main import SubtitleRemover
         assert av.__version__ == "17.0.0"
         print("Application and native dependencies imported successfully", flush=True)

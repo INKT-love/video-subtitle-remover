@@ -79,6 +79,7 @@ def main():
         'if __name__ == "__main__":\n'
         '    os.chdir(Path(__file__).resolve().parent)\n'
         '    os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")\n'
+        '    import torch  # Load its native DLLs before Paddle, including in spawned workers.\n'
         '    runpy.run_path("gui.py", run_name="__main__")\n', encoding="utf-8")
     for name in ("diagnose_gpu.py", "smoke_test.py", "README_GPU_zh.md"):
         shutil.copy2(Path(__file__).with_name(name), OUTPUT / name)
