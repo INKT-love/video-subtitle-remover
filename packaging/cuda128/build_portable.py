@@ -9,9 +9,10 @@ import subprocess
 import sys
 import urllib.request
 import zipfile
+import venv
 
 SOURCE = Path(__file__).resolve().parents[2]
-OUTPUT = SOURCE / "dist" / "VSR-1.4.0-CUDA12.8-Windows-x64"
+OUTPUT = SOURCE / "dist" / "VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64"
 RUNTIME = OUTPUT / "Python"
 APP = OUTPUT / "app"
 
@@ -35,6 +36,21 @@ def main():
     ], check=True)
     for name in ("backend", "ui"):
         shutil.copytree(SOURCE / name, APP / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "train"))
+    # Paddle2ONNX's Windows binary is linked to Paddle 3.1.1. Keep conversion
+    # isolated from the application runtime to avoid mismatched native DLLs.
+    converter = SOURCE / "build" / "onnx-converter"
+    venv.EnvBuilder(with_pip=True).create(converter)
+    convert_python = converter / "Scripts" / "python.exe"
+    subprocess.run([
+        str(convert_python), "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir",
+        "paddlepaddle==3.1.1", "paddle2onnx==2.1.0", "onnx==1.17.0", "protobuf==5.29.5",
+        "numpy==2.2.5", "polygraphy==0.49.26",
+        "setuptools==80.9.0", "wheel==0.45.1", "packaging==25.0",
+    ], check=True)
+    subprocess.run([
+        str(convert_python), str(Path(__file__).with_name("export_onnx.py")), str(APP / "backend/models/V5"),
+    ], check=True)
+    shutil.copy2(APP / "backend/models/V5/onnx-export.json", OUTPUT / "onnx-export.json")
     (APP / "design").mkdir()
     shutil.copy2(SOURCE / "design/vsr.ico", APP / "design/vsr.ico")
     shutil.copy2(SOURCE / "gui.py", APP / "gui.py")
@@ -91,7 +107,8 @@ def main():
         (OUTPUT / name).write_bytes((
             '@echo off\r\nsetlocal\r\ncd /d "%~dp0app"\r\n'
             'set PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True\r\n' + args +
-            '\r\nset "VSR_EXIT=%ERRORLEVEL%"\r\nif not "%VSR_EXIT%"=="0" pause\r\n'
+            '\r\nset "VSR_EXIT=%ERRORLEVEL%"\r\n' +
+            ('pause\r\n' if name == 'Check-GPU.cmd' else 'if not "%VSR_EXIT%"=="0" pause\r\n') +
             'exit /b %VSR_EXIT%\r\n').encode("ascii"))
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     subprocess.run([
@@ -106,7 +123,10 @@ def main():
         "upstream": "YaoFANGUK/video-subtitle-remover",
         "upstream_commit": "66241f64c1be5ea6673bb33d10862324258e97ad", "build_commit": sha,
         "python": "3.12.10", "cuda_runtime": "12.8", "torch": "2.7.1+cu128", "torchvision": "0.22.1+cu128",
-        "ocr_device": "cpu (upstream configuration)",
+        "package_revision": "R2-ONNX",
+        "onnxruntime_gpu": "1.26.0", "onnx": "1.17.0",
+        "ocr_device": "ONNX Runtime CUDA when hardware acceleration is enabled and CUDA is available; CPU otherwise",
+        "onnx_converter": "isolated Paddle 3.1.1 / Paddle2ONNX 2.1.0; preconverted models bundled",
         "gpu_hardware_test": "not run on GitHub hosted runner; use Check-GPU.cmd on target hardware",
     }, indent=2), encoding="utf-8")
     subprocess.run([str(RUNTIME / "python.exe"), "-m", "pip", "check"], check=True)

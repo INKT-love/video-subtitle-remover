@@ -4,6 +4,7 @@ import argparse
 import json
 import platform
 import sys
+import os
 
 
 def diagnose():
@@ -21,8 +22,14 @@ def diagnose():
         "torch": torch.__version__, "torchvision": torchvision.__version__,
         "cuda_runtime": torch.version.cuda, "cudnn": torch.backends.cudnn.version(),
         "compiled_architectures": flags, "architecture_coverage": coverage,
-        "cuda_available": torch.cuda.is_available(), "ocr_device": "cpu", "gpu_execution_test": "not run",
+        "cuda_available": torch.cuda.is_available(), "gpu_execution_test": "not run",
     }
+    import onnx
+    import onnxruntime as ort
+    report["onnx"] = onnx.__version__
+    report["onnxruntime"] = ort.__version__
+    report["onnx_available_providers"] = ort.get_available_providers()
+    report["ocr_device"] = "not tested (no CUDA device)"
     assert torch.version.cuda == "12.8", report
     assert all(entry["compatible_cubin"] for entry in coverage.values()), report
     if torch.cuda.is_available():
@@ -37,6 +44,30 @@ def diagnose():
             assert torch.isfinite(torch.fft.rfft2(x)).all()
             torch.cuda.synchronize()
         report["gpu_execution_test"] = "passed (convolution, deform_conv2d, FFT)"
+        import cv2
+        import numpy as np
+        root = Path(__file__).resolve().parent
+        os.chdir(root / "app")
+        from backend.tools.onnx_text_detector import ONNXTextDetector
+        models = root / "app/backend/models/V5"
+        log_directory = root / "validation-output"
+        log_directory.mkdir(exist_ok=True)
+        image = np.full((160, 640, 3), 230, dtype=np.uint8)
+        cv2.putText(image, "CUDA BUILD TEST", (40, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 0, 0), 3)
+        ocr_results = []
+        for name in ("ch_det", "ch_det_fast"):
+            detector = ONNXTextDetector(models / name, use_cuda=True, profile_prefix=log_directory / name)
+            detections = detector.predict(image)
+            assert len(detections[0]["dt_polys"]) > 0
+            profile = Path(detector.session.end_profiling())
+            events = json.loads(profile.read_text(encoding="utf-8"))
+            cuda_nodes = [e for e in events if e.get("cat") == "Node" and e.get("args", {}).get("provider") == "CUDAExecutionProvider"]
+            assert cuda_nodes, f"No CUDA nodes executed for {name}"
+            ocr_results.append({"model": name, "provider": detector.execution_provider,
+                                "boxes": len(detections[0]["dt_polys"]), "executed_cuda_nodes": len(cuda_nodes)})
+            del detector
+        report["ocr_device"] = "CUDAExecutionProvider (confirmed by per-node profiling)"
+        report["ocr_models"] = ocr_results
     return report
 
 

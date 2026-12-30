@@ -1,4 +1,4 @@
-name: Build Windows CUDA 12.8 RTX 20-50 Portable
+name: Build Windows CUDA 12.8 R2 ONNX RTX 20-50 Portable
 
 on:
   workflow_dispatch:
@@ -27,34 +27,45 @@ jobs:
         run: python packaging/cuda128/build_portable.py
       - name: Verify CUDA build architecture coverage
         run: |
-          $root = 'dist/VSR-1.4.0-CUDA12.8-Windows-x64'
+          $root = 'dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64'
           & "$root/Python/python.exe" -u -X utf8 "$root/diagnose_gpu.py" --allow-no-gpu
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Import application and native libraries
-        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" imports'
+        run: '& "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/smoke_test.py" imports'
       - name: Initialize desktop GUI
-        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" gui'
+        run: '& "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/smoke_test.py" gui'
       - name: Load every model and run LaMa inference
-        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" models'
+        run: '& "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/smoke_test.py" models'
       - name: Detect synthetic subtitles with bundled OCR model
-        run: '& "dist/VSR-1.4.0-CUDA12.8-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-Windows-x64/smoke_test.py" ocr'
+        run: '& "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/smoke_test.py" ocr'
+      - name: Process a complete synthetic video
+        run: '& "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/Python/python.exe" -u -X utf8 "dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/smoke_test.py" video'
       - name: Package and verify archive
         shell: pwsh
         run: |
-          $root = 'dist/VSR-1.4.0-CUDA12.8-Windows-x64'
+          $root = 'dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64'
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
-          & 7z a -t7z -mx=3 -mmt=2 -md=32m artifacts/VSR-1.4.0-CUDA12.8-Windows-x64.7z "./$root"
+          & 7z a -t7z -mx=1 -mmt=4 -md=16m artifacts/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64.7z "./$root"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & 7z t artifacts/VSR-1.4.0-CUDA12.8-Windows-x64.7z
+          & 7z t artifacts/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64.7z
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $archive = Get-Item artifacts/VSR-1.4.0-CUDA12.8-Windows-x64.7z
+          $archive = Get-Item artifacts/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64.7z
           $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($archive.Name)" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
-          Copy-Item "$root/build-info.json", "$root/requirements-lock.txt", "$root/gpu-diagnostic.json", "$root/README_GPU_zh.md" artifacts/
+          Copy-Item "$root/build-info.json", "$root/requirements-lock.txt", "$root/gpu-diagnostic.json", "$root/README_GPU_zh.md", "$root/onnx-export.json", "$root/ocr-validation.json", "$root/validation-*.json" artifacts/
           "## CUDA 12.8 portable build`n`nArchive verified with 7z; SHA-256: $hash`n`nCUDA architecture coverage verified. Hosted runner has no GPU; GPU execution remains untested." >> $env:GITHUB_STEP_SUMMARY
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: R2-ONNX-build-diagnostics
+          path: |
+            dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/*.json
+            dist/VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64/requirements-lock.txt
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
-          name: VSR-1.4.0-CUDA12.8-Windows-x64-RTX20-50
+          name: VSR-1.4.0-CUDA12.8-R2-ONNX-Windows-x64-RTX20-50
           path: artifacts/*
           compression-level: 0
           retention-days: 30

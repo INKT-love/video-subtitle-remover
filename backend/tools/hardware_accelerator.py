@@ -46,6 +46,8 @@ class HardwareAccelerator:
             import onnxruntime as ort
             available_providers = ort.get_available_providers()
             for provider in available_providers:
+                if provider == "CUDAExecutionProvider" and not self.__cuda:
+                    continue
                 if provider in [
                     "CPUExecutionProvider"
                 ]:

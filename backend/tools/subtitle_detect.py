@@ -40,17 +40,26 @@ class SubtitleDetect:
 
     @cached_property
     def text_detector(self):
+        hardware_accelerator = HardwareAccelerator.instance()
+        model_config = ModelConfig()
+        import os
+        onnx_model = os.path.join(model_config.DET_MODEL_DIR, "inference.onnx")
+        if os.path.isfile(onnx_model):
+            from .onnx_text_detector import ONNXTextDetector
+            return ONNXTextDetector(
+                model_config.DET_MODEL_DIR,
+                use_cuda=hardware_accelerator.has_cuda() and config.hardwareAcceleration.value,
+            )
+        # Source installs without converted models keep the original Paddle path.
+        # Merely installing ORT must not enable HPI, which needs UltraInfer too.
         import paddle
         paddle.disable_signal_handler()
         from paddleocr import TextDetection
-        hardware_accelerator = HardwareAccelerator.instance()
-        onnx_providers = hardware_accelerator.onnx_providers
-        model_config = ModelConfig()
         return TextDetection(
             model_name=model_config.DET_MODEL_NAME,
             model_dir=model_config.DET_MODEL_DIR,
             device="cpu",
-            enable_hpi=len(onnx_providers) > 0,
+            enable_hpi=False,
         )
 
     def detect_subtitle(self, img):
